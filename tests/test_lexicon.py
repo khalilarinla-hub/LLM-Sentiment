@@ -1,4 +1,4 @@
-# tests/test_lexicon.py
+
 from src.lexicon_absa import LexiconABSA
 
 def test_lexicon_returns_some_aspects():
@@ -29,3 +29,7 @@ def test_food_positive_staff_negative():
 
     assert food_sent in {"positive", "neutral"}  # lexicon on noun chunks is simplistic
     assert staff_sent in {"negative", "neutral"}
+
+
+
+
