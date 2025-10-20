@@ -1,16 +1,17 @@
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import List, Tuple, Optional, Protocol
 
-from typing import List, Tuple
-
+@dataclass
 class AspectSentiment:
-    def __init__(self, aspect: str, sentiment: str, confidence: float = 1.0, text_span: Tuple[int, int] = None):
-        self.aspect = aspect
-        self.sentiment = sentiment
-        self.confidence = confidence
-        self.text_span = text_span
 
-    def __repr__(self):
-        return f"<AspectSentiment(aspect='{self.aspect}', sentiment='{self.sentiment}', confidence={self.confidence})>"
+    aspect: str                  #aspect/feature mentioned
+    sentiment: str               # 'positive' | 'negative' | 'neutral'
+    confidence: float            # 0.0 .. 1.0
+    text_span: Optional[Tuple[int, int]] = None  # starnd.end
 
-class ABSAAnalyzer:
+class ABSAAnalyzer(Protocol):
+
     def analyze(self, text: str) -> List[AspectSentiment]:
-        raise NotImplementedError("Each ABSA implementation must implement this method.")
+
+        ...
