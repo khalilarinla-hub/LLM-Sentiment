@@ -1,83 +1,73 @@
-
+from __future__ import annotations
+from typing import List, Tuple
+from dataclasses import dataclass
 import spacy
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
-from src.base import ABSAAnalyzer, AspectSentiment
 
+from .base import AspectSentiment, ABSAAnalyzer
+from .utils import clamp01, find_span
 
-#load model, donwload if needed
-def _load_spacy_model():
-    try:
-        return spacy.load("en_core_web_sm")
-    except OSError:
-        from spacy.cli import download
-        download("en_core_web_sm")
-        return spacy.load("en_core_web_sm")
+class LexiconABSA:
 
-class LexiconABSA(ABSAAnalyzer):
-
-    #vader and spacy
-    def __init__(self):
-        #init sentiment analizer
-        self.nlp = _load_spacy_model()
+    def __init__(self, spacy_model: str = "en_core_web_sm") -> None:
+        self.nlp = spacy.load(spacy_model)
         self.vader = SentimentIntensityAnalyzer()
 
-    def analyze(self, text: str):
+    def _token_is_opinion(self, token) -> bool:
+        # adjectives/adverbs/verbs frequently carry sentiment
+        return token.pos_ in {"ADJ", "ADV", "VERB"}
+
+    def _token_is_aspect(self, token) -> bool:
+        return token.pos_ in {"NOUN", "PROPN"}
+
+    def _sentiment_label(self, score: float) -> str:
+        if score > 0.05: return "positive"
+        if score < -0.05: return "negative"
+        return "neutral"
+
+    def analyze(self, text: str) -> List[AspectSentiment]:
         doc = self.nlp(text)
-        aspect_results = []
+        results: List[AspectSentiment] = []
 
-        # iterate over noun chunks to find aspects
-        for chunk in doc.noun_chunks:
-            aspect = chunk.text.strip()
-            related_opinions = self._find_related_opinions(chunk.root)
+        for sent in doc.sents:
+            # collect candidate aspects in the sentence
+            noun_heads = [t for t in sent if self._token_is_aspect(t)]
 
-            if not related_opinions:
-                continue
+            for token in sent:
+                if not self._token_is_opinion(token):
+                    continue
 
-            scores = []
-            # calculate sentiment scores
-            for token, negated in related_opinions:
+                # base sentiment from VADER on the word and small window
+                window = sent.text[max(token.i - 2 - sent.start, 0): token.i - sent.start + 3]
                 score = self.vader.polarity_scores(token.text)["compound"]
-                if negated:
-                    score = -score
-                scores.append(score)
 
-            if not scores:
-                continue
+                # negation handling
+                has_neg = any(child.dep_ == "neg" for child in token.children)
+                if has_neg:
+                    score *= -1
 
-            avg_score = sum(scores) / len(scores)
-            # set sentiment label based on average score
-            sentiment = (
-                "positive" if avg_score >= 0.05
-                else "negative" if avg_score <= -0.05
-                else "neutral"
-            )
 
-            # add aspect sentiment result
-            aspect_results.append(
-                AspectSentiment(
-                    aspect=aspect,
-                    sentiment=sentiment,
-                    confidence=abs(avg_score),
-                    text_span=(chunk.start_char, chunk.end_char)
-                )
-            )
+                # heuristic, noun by distance
+                candidate = token.head if self._token_is_aspect(token.head) else None
+                if candidate is None and noun_heads:
+                    candidate = min(noun_heads, key=lambda n: abs(n.i - token.i))
 
-        return aspect_results
+                if candidate is None:
+                    # generic aspect
+                    aspect_text = "overall"
+                    span = find_span(text, aspect_text)
+                else:
+                    aspect_text = candidate.text
+                    span = (candidate.idx, candidate.idx + len(candidate.text))
 
-    def _find_related_opinions(self, aspect_root):
+                label = self._sentiment_label(score)
+                conf = clamp01(abs(score))  # map  to confidence
 
-        opinions = []
+                results.append(AspectSentiment(
+                    aspect=aspect_text,
+                    sentiment=label,
+                    confidence=conf,
+                    text_span=span
+                ))
 
-        # check children of the aspect for adjectives
-        for child in aspect_root.children:
-            if child.pos_ == "ADJ":
-                neg = any(c.dep_ == "neg" for c in child.children)
-                opinions.append((child, neg))
-
-        # check the head of the aspect for verbs
-        head = aspect_root.head
-        if head.pos_ in {"VERB", "ADJ"}:
-            neg = any(c.dep_ == "neg" for c in head.children)
-            opinions.append((head, neg))
-
-        return opinions
+        return results
