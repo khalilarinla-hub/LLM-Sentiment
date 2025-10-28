@@ -1,5 +1,8 @@
 # 🧠 LLM-Sentiment — Aspect-Based Sentiment Analysis (ABSA)
 
+## Authors
+ Khalil Arinla, Sebastian Gondek (LLM Sentiment Project 4)
+
 ## 📘 Overview
 This project implements three complementary approaches to **Aspect-Based Sentiment Analysis (ABSA)** — a Natural Language Processing technique that identifies specific aspects in text (e.g., *pizza*, *service*) and determines the sentiment expressed toward each one (*positive*, *negative*, *neutral*).
 
