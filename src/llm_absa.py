@@ -20,6 +20,7 @@ INPUT:
 
 class LLMABSA:
     def __init__(self, model: str = "llama3") -> None:
+        self.model = model
         # this require a local Ollama
         try:
             from ollama import Client
