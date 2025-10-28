@@ -13,7 +13,7 @@ class LexiconABSA:
         self.nlp = spacy.load(spacy_model)
         self.vader = SentimentIntensityAnalyzer()
 
-    # ---- helpers ---------------------------------------------------------
+    # helpers
     @staticmethod
     def _token_is_aspect(tok) -> bool:
         return tok.pos_ in {"NOUN", "PROPN"}
@@ -39,7 +39,7 @@ class LexiconABSA:
         phrase = " ".join(t.text for t in parts)
         return phrase, (start, end)
 
-    # ---- main ------------------------------------------------------------
+    # ---- main -------
     def analyze(self, text: str) -> List[AspectSentiment]:
         """
         Returns a list of AspectSentiment with ONE entry per aspect (aggregation).
@@ -52,7 +52,7 @@ class LexiconABSA:
         doc = self.nlp(text)
 
         for sent in doc.sents:
-            # Collect scores per aspect inside this sentence
+            # collect scores per aspect inside this sentence
             aspects_scores: Dict[str, List[float]] = {}
             aspects_spans: Dict[str, Tuple[int, int]] = {}
 
@@ -62,24 +62,24 @@ class LexiconABSA:
                 if not self._token_is_opinion(token):
                     continue
 
-                # Base sentiment from the opinion token using VADER
+                # base sentiment from the opinion token
                 score = self.vader.polarity_scores(token.text)["compound"]
 
-                # Negation flip
-                # Negation: check token, its head chain, and their children
+
+                # negation: check token, its head chain, and their children
                 negated = any(c.dep_ == "neg" for c in token.children) \
                           or any(any(c.dep_ == "neg" for c in anc.children) for anc in token.ancestors)
                 if negated:
                     score *= -1
 
-                # Intensifiers / diminishers via advmod
+                # intensifiers / diminishers via advmod
                 advmods = {c.lemma_.lower() for c in token.children if c.dep_ == "advmod"}
                 if advmods & {"very", "really", "extremely", "so"}:
                     score *= 1.5
                 if advmods & {"slightly", "somewhat", "barely", "bit"}:
                     score *= 0.7
 
-                # Dependency-based aspect linking
+                # dependency-based aspect linking
                 candidate = None
                 # ADJ modifying a NOUN
                 if token.pos_ == "ADJ" and token.dep_ == "amod" and token.head and self._token_is_aspect(token.head):
@@ -91,11 +91,11 @@ class LexiconABSA:
                     subs = [c for c in token.children if c.dep_ in {"nsubj", "nsubj:pass"} and self._token_is_aspect(c)]
                     candidate = (objs or subs or [None])[0]
 
-                # Fallback: nearest noun in the sentence
+                # fallback: nearest noun in the sentence
                 if candidate is None and noun_heads:
                     candidate = min(noun_heads, key=lambda n: abs(n.i - token.i))
 
-                # Finalize aspect text + span
+                # finalize aspect text + span
                 if candidate is None:
                     aspect_text = "overall"
                     span = find_span(text, aspect_text) or (sent.start_char, sent.end_char)
@@ -107,7 +107,7 @@ class LexiconABSA:
                 # keep first seen span for stability
                 aspects_spans.setdefault(key, span)
 
-            # Reduce per aspect into a single entry
+            # reduce per aspect into a single entry
             for key, scores in aspects_scores.items():
                 avg = sum(scores) / max(1, len(scores))
                 label = self._sentiment_label(avg)

@@ -9,8 +9,8 @@ from .utils import find_span, clamp01
 
 ALLOWED = {"positive", "negative", "neutral"}
 
-# Few-shot + strict JSON instructions.
-# We also remind the model to always include "pairs".
+
+
 PROMPT = """You are an aspect-based sentiment analyzer.
 Given the INPUT text, extract (aspect, sentiment, confidence) for each distinct aspect.
 
@@ -132,7 +132,7 @@ class LLMABSA(ABSAAnalyzer):
             confidence = clamp01(confidence)
 
             span = find_span(text, aspect)
-            # If not found, keep None (the dataclass permits optional span), or fallback to (0,0) if your dataclass requires a tuple
+            # if not found, keep None (the dataclass permits optional span), or fallback to (0,0) if your dataclass requires a tuple
             results.append(
                 AspectSentiment(
                     aspect=aspect,

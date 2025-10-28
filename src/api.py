@@ -1,66 +1,140 @@
-from fastapi import FastAPI
+"""
+
+Run with:
+    uvicorn src.api:app --reload
+
+in browswr:
+    http://127.0.0.1:8000/docs
+"""
+
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from typing import List, Optional
-import uvicorn
+from typing import List, Literal, Optional
+import sys, traceback
+
 from src.lexicon_absa import LexiconABSA
-from src.transformer_absa import ML_ABSA
+from src.transformer_absa import ML_ABSA as TransformerABSA
 from src.llm_absa import LLMABSA
-from src.base import AspectSentiment
 
-app = FastAPI(title="ABSA API", description="Unified Aspect-Based Sentiment Analysis API", version="1.0")
 
-# init models
-_lexicon = None
-_transformer = None
-_llm = None
+app = FastAPI(
+    title="Aspect-Based Sentiment Analysis API",
+    description="""
+Unified API exposing three ABSA implementations:
 
-class ABSARequest(BaseModel):
+Lexicon-based (spaCy + sentiment lexicon)  
+Transformer-based** (Hugging Face pre-trained model)  
+3*LLM-based** (local Ollama model)
+
+
+""",
+    version="2.0.1",
+)
+
+#response schemas
+class AnalyzeRequest(BaseModel):
     text: str
-    method: str  # this could be 'lexicon', 'transformer', or 'llm'
+    method: Literal["lexicon", "transformer", "llm"]
 
-class ABSAResponse(BaseModel):
+
+class AspectSentiment(BaseModel):
     aspect: str
-    sentiment: str
+    sentiment: Literal["positive", "negative", "neutral"]
     confidence: float
     start: Optional[int] = None
     end: Optional[int] = None
 
-@app.post("/analyze", response_model=List[ABSAResponse])
-def analyze(req: ABSARequest):
-    global _lexicon, _transformer, _llm
 
-    if req.method == "lexicon":
-        if _lexicon is None:
-            _lexicon = LexiconABSA()
-        analyzer = _lexicon
-    elif req.method == "transformer":
-        if _transformer is None:
-            _transformer = ML_ABSA()
-        analyzer = _transformer
-    elif req.method == "llm":
-        if _llm is None:
-            _llm = LLMABSA()
-        analyzer = _llm
-    else:
-        raise ValueError("wrong method Use 'lexicon', 'transformer', or 'llm'.")
+class AnalyzeResponse(BaseModel):
+    results: List[AspectSentiment]
 
-    pairs = analyzer.analyze(req.text)
-    return [
-        ABSAResponse(
-            aspect=p.aspect,
-            sentiment=p.sentiment,
-            confidence=p.confidence,
-            start=p.text_span[0] if p.text_span else None,
-            end=p.text_span[1] if p.text_span else None
+
+#initialize modes at startup
+lexicon_model = LexiconABSA()
+transformer_model = TransformerABSA()
+llm_model = LLMABSA()
+
+method_map = {
+    "lexicon": lexicon_model,
+    "transformer": transformer_model,
+    "llm": llm_model,
+}
+
+
+#endpoints
+@app.post(
+    "/analyze",
+    response_model=AnalyzeResponse,
+    summary="Analyze text for aspect-based sentiment",
+    tags=["ABSA"],
+)
+def analyze_text(request: AnalyzeRequest):
+    """
+    Analyze input text and extract pairs using the selected method.
+
+    ### Example
+    ```json
+    {
+      "text": "The pizza was delicious but the service was slow",
+      "method": "lexicon"
+    }
+    ```
+    """
+    if request.method not in method_map:
+        raise HTTPException(status_code=400, detail="Invalid method: choose lexicon, transformer, or llm")
+
+    analyzer = method_map[request.method]
+
+    # handle uninitialized transformer
+    if hasattr(analyzer, "ready") and not getattr(analyzer, "ready", True):
+        raise HTTPException(
+            status_code=503,
+            detail=f"{request.method} model not ready: {getattr(analyzer, '_init_error', 'unknown error')}"
         )
-        for p in pairs
-    ]
 
-@app.get("/")
+    try:
+        results = analyzer.analyze(request.text)
+        formatted: List[AspectSentiment] = []
+
+        for r in results:
+
+            #suppoet dataclass style outputs
+            if isinstance(r, dict):
+                span = r.get("text_span", (None, None))
+                start, end = (span if isinstance(span, (list, tuple)) else (None, None))
+                formatted.append(
+                    AspectSentiment(
+                        aspect=r.get("aspect"),
+                        sentiment=r.get("sentiment"),
+                        confidence=float(r.get("confidence", 0.0)),
+                        start=start,
+                        end=end,
+                    )
+                )
+            else:
+                # assume dataclass-style object
+                span = getattr(r, "text_span", (None, None))
+                start, end = (span if isinstance(span, (list, tuple)) else (None, None))
+                formatted.append(
+                    AspectSentiment(
+                        aspect=getattr(r, "aspect", None),
+                        sentiment=getattr(r, "sentiment", None),
+                        confidence=float(getattr(r, "confidence", 0.0)),
+                        start=start,
+                        end=end,
+                    )
+                )
+
+        return AnalyzeResponse(results=formatted)
+
+    except Exception as e:
+        # for debbug
+        print("---- ERROR TRACEBACK ----", file=sys.stderr)
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Internal server error: {e}")
+
+
+@app.get("/", tags=["Docs"])
 def root():
-    return {"message": "api is running'}"}
 
-
-if __name__ == "__main__":
-
-    uvicorn.run("src.api:app", host="127.0.0.1", port=8000, reload=True)
+    return {"message": "ABSA API is running. Visit /docs for Swagger UI."}

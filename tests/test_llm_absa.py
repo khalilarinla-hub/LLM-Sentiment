@@ -32,7 +32,7 @@ def test_llm_absa_confidence_range(llm):
         assert 0.0 <= p.confidence <= 1.0
 
 def test_llm_absa_has_aspect_field(llm):
-    """Each AspectSentiment must contain an aspect text (non-empty)."""
+    """Each AspectSentiment must contain an aspect text """
     text = "The sound quality is amazing."
     pairs = llm.analyze(text)
     for p in pairs:
@@ -42,7 +42,7 @@ def test_llm_absa_has_aspect_field(llm):
 def test_llm_absa_json_handling(llm):
     """
     Ensure analyze() handles valid JSON responses gracefully.
-    This test is skipped if the environment doesn't have Ollama.
+
     """
     text = "Keyboard feels smooth and build quality is excellent."
     result = llm.analyze(text)

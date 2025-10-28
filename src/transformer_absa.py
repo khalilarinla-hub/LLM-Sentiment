@@ -9,13 +9,8 @@ from .utils import find_span, clamp01
 
 class ML_ABSA(ABSAAnalyzer):
     """
-    Transformer-based ABSA using a pre-trained HF model (default:
-    'yangheng/deberta-v3-base-absa-v1.1').
+    Transformer-based ABSA using a pre-trained HF model
 
-    Notes:
-    - Works fully on Python 3.12 (PyTorch supported).
-    - On Python 3.13 (where torch may be unavailable), initialization will fail
-      gracefully and tests will SKIP (as intended).
     """
 
     def __init__(self, model_name: str = "yangheng/deberta-v3-base-absa-v1.1") -> None:
@@ -23,13 +18,13 @@ class ML_ABSA(ABSAAnalyzer):
         self.ready = False
         self._init_error = None
 
-        # Try loading transformers + model
+        # loading transformers + model
         try:
             from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline  # type: ignore
             self._hf_AutoTokenizer = AutoTokenizer
             self._hf_AutoModelForSequenceClassification = AutoModelForSequenceClassification
 
-            # Load once; let HF handle caching
+            # load once and  let HF handle caching
             self.tokenizer = self._hf_AutoTokenizer.from_pretrained(self.model_name)
             self.model = self._hf_AutoModelForSequenceClassification.from_pretrained(self.model_name)
             self.pipe = pipeline(
@@ -43,7 +38,7 @@ class ML_ABSA(ABSAAnalyzer):
             # keep ready=False so tests skip
             return
 
-        # Optional spaCy (fast noun-phrase mining); fall back to simple split if missing
+        #  (fast noun-phrase mining); fall back to simple split if missing
         try:
             import spacy  # type: ignore
             self._nlp = spacy.load("en_core_web_sm")
@@ -79,15 +74,13 @@ class ML_ABSA(ABSAAnalyzer):
 
     def _aspect_terms(self, text: str) -> List[str]:
         """
-        Extract candidate aspect spans.
-        Prefer compound noun phrases via spaCy; otherwise fall back to unique nouns by token text,
-        and ultimately 'overall' if nothing is found.
+        extract candidate aspect spans.
         """
         if self._use_spacy and self._nlp is not None:
             doc = self._nlp(text)
             aspects: List[str] = []
 
-            # Prefer compound NOUN/PROPN heads with left 'compound' modifiers (e.g., "battery life")
+            #  compound NOUN/PROPN heads with left 'compound' modifiers
             for tok in doc:
                 if tok.pos_ in {"NOUN", "PROPN"}:
                     left_compounds = [t for t in tok.lefts if t.dep_ == "compound"]
@@ -98,7 +91,7 @@ class ML_ABSA(ABSAAnalyzer):
             aspects = self._unique_in_order(aspects)
             return aspects or ["overall"]
 
-        # Fallback: very basic noun-ish heuristics
+        # very basic noun-ish heuristics
         words = [w for w in text.split() if w.isalpha()]
         return self._unique_in_order(words) or ["overall"]
 
@@ -111,13 +104,13 @@ class ML_ABSA(ABSAAnalyzer):
 
         results: List[AspectSentiment] = []
         for aspect in aspects:
-            # Many ABSA models expect the aspect in the input prompt.
-            # This generic prompt works decently across classification heads:
+
+            #  generic prompt works decently across classification heads:
             prompt = f"Aspect: {aspect} || Text: {text}"
             try:
-                scores = self.pipe(prompt)[0]  # list of dicts: [{'label': 'POSITIVE', 'score': 0.98}, ...]
+                scores = self.pipe(prompt)[0]  # list of dicts
             except Exception:
-                # On any inference hiccup, produce a neutral fallback for robustness
+                #  neutral fallback for robustness
                 results.append(AspectSentiment(
                     aspect=aspect,
                     sentiment="neutral",
@@ -126,7 +119,7 @@ class ML_ABSA(ABSAAnalyzer):
                 ))
                 continue
 
-            # Build label->score map, normalize label names
+            #  normalize label names
             label_scores: Dict[str, float] = {}
             for s in scores:
                 norm = self._normalize_label(s.get("label", "neutral"))
@@ -134,7 +127,7 @@ class ML_ABSA(ABSAAnalyzer):
                 score = float(s.get("score", 0.0))
                 label_scores[norm] = max(score, label_scores.get(norm, 0.0))
 
-            # pick best label; default neutral
+            # pick best labe
             if label_scores:
                 best_label = max(label_scores, key=label_scores.get)
                 best_score = label_scores[best_label]
